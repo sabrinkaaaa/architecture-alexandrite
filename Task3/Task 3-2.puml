@@ -1,0 +1,61 @@
+@startuml
+' C4 - Containers - Tracing + Alerts (green = automatic alerting / reactions)
+skinparam linetype ortho
+skinparam backgroundColor #FFFFFF
+skinparam componentStyle uml2
+title C4 - Containers - Tracing + Alerts (green = automatic alerting / reactions)
+
+package "Александрит - Сервисы" {
+  component "Shop API\n(Java Spring Boot)" as shop_backend
+  component "CRM API\n(Java Spring Boot)" as crm_backend
+  component "MES API\n(C#)" as mes_backend
+  component "MES Workers\n(3D calc)" as mes_workers
+}
+
+component "RabbitMQ\n(Message broker)" as rabbitmq
+component "API Gateway\n(Public)" as api_gateway
+component "Redis Cache\n(hot results)" as redis_cache
+component "MES DB / Job store\n(Managed DB)" as mes_db
+
+' Tracing infra (red)
+component "OTel Collector\n(Tracing collector)" as otel_collector #FFCCCC
+component "Jaeger / Tempo\n(Tracing backend)" as jaeger #FFCCCC
+component "Loki\n(Log storage)" as loki #FFCCCC
+component "Grafana\n(Dashboards)" as grafana #FFCCCC
+
+' Новые элементы автo-реакций/алертов (зелёным)
+component "Alertmanager\n(Grafana Alerts)" as alertmanager #CCFFCC
+component "Autoscaler\n(Cloud API)" as autoscaler #CCFFCC
+component "Issue tracker\n(Jira/YouTrack)" as incident_queue #CCFFCC
+component "PagerDuty / On-call" as pagerduty #CCFFCC
+
+' Основной поток
+shop_backend --> rabbitmq : "publish order events (trace_id)"
+crm_backend --> rabbitmq : "consume"
+mes_backend --> rabbitmq : "consume"
+mes_backend --> mes_db : "job store"
+mes_backend --> mes_workers : "enqueue"
+mes_workers --> mes_db : "job updates"
+mes_workers --> redis_cache : "write hot results"
+
+' Tracing & logging
+shop_backend --> otel_collector
+crm_backend --> otel_collector
+mes_backend --> otel_collector
+mes_workers --> otel_collector
+otel_collector --> jaeger
+shop_backend --> loki
+crm_backend --> loki
+mes_backend --> loki
+loki --> grafana
+jaeger --> grafana
+
+' Alerting flow
+grafana --> alertmanager : "alerts"
+alertmanager --> pagerduty : "urgent alerts"
+alertmanager --> incident_queue : "create ticket"
+alertmanager --> autoscaler : "trigger scaling policy"
+autoscaler --> mes_workers : "scale workers"
+autoscaler --> mes_backend : "scale backend"
+
+@enduml

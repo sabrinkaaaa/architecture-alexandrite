@@ -1,0 +1,25 @@
+@startuml
+title Update Order Status and cache invalidation
+participant SalesAgentBrowser as Browser
+participant CRM_UI as CRM_UI
+participant CRM_API as CRM_API
+participant DB as DB
+participant RabbitMQ as RabbitMQ
+participant CacheUpdater as CacheUpdater
+participant Redis as Redis
+participant MES_API as MES_API
+
+Browser -> CRM_UI: click Confirm Manufacturing (POST /orders/{id}/approve)
+CRM_UI -> CRM_API: POST /orders/{id}/approve
+CRM_API -> DB: UPDATE orders set status='MANUFACTURING_APPROVED'
+DB --> CRM_API: 200 OK
+CRM_API -> RabbitMQ: publish event OrderStatusChanged(order_id, status)
+RabbitMQ -> MES_API: deliver event (subscribe)
+RabbitMQ -> CacheUpdater: deliver event
+CacheUpdater -> Redis: update order:summary:{id} (status=MANUFACTURING_APPROVED)
+CacheUpdater -> Redis: ZADD mes:dashboard:latest order_timestamp order_id
+MES_API -> Redis: optional cache warm for price request (pre-warm)
+
+CRM_API --> CRM_UI: 200 OK
+CRM_UI --> Browser: show success
+@enduml

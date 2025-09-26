@@ -1,0 +1,71 @@
+@startuml
+' C4 - Containers - Tracing (red = new tracing infra)
+skinparam linetype ortho
+skinparam backgroundColor #FFFFFF
+skinparam componentStyle uml2
+title C4 - Containers - Tracing (red = new tracing infra)
+
+package "Александрит - Интернет-магазин" {
+  component "Интернет-магазин\n(Vue)\nFrontend" as shop_frontend
+  component "Shop API\n(Java Spring Boot)\nBackend" as shop_backend
+}
+
+package "CRM" {
+  component "CRM UI\n(Vue)\nFrontend" as crm_frontend
+  component "CRM API\n(Java Spring Boot)\nBackend" as crm_backend
+}
+
+package "MES" {
+  component "MES UI\n(React)\nFrontend" as mes_frontend
+  component "MES API\n(C#)\nBackend" as mes_backend
+  component "MES Workers\n(3D calc)\nWorkers" as mes_workers
+}
+
+component "RabbitMQ\n(Message broker)" as rabbitmq
+component "Shop DB\n(Managed DB)" as shop_db
+component "MES DB / Job store\n(Managed DB)" as mes_db
+component "API Gateway\n(Public)" as api_gateway
+component "Redis Cache\n(hot calculations)" as redis_cache
+
+' Новые компоненты трейсинга (красным)
+component "OTel Collector\n(Tracing collector)" as otel_collector #FFCCCC
+component "Jaeger / Tempo\n(Tracing backend)" as jaeger #FFCCCC
+component "Loki\n(Log storage)" as loki #FFCCCC
+component "Grafana\n(Dashboards)" as grafana #FFCCCC
+
+' Связи: основной поток
+shop_frontend --> shop_backend : HTTP
+shop_backend --> api_gateway : "External requests (B2B)"
+shop_backend --> rabbitmq : "publish order events\n(trace_id in headers)"
+shop_backend --> shop_db : "read / write orders"
+
+crm_backend --> rabbitmq : "consume / publish events"
+crm_backend --> shop_db : "read"
+
+mes_backend --> rabbitmq : "consume / publish"
+mes_backend --> mes_db : "job store"
+mes_backend --> redis_cache : "cache lookup"
+mes_backend --> mes_workers : "enqueue job"
+mes_workers --> mes_db : "job updates"
+mes_workers --> rabbitmq : "publish job results"
+
+api_gateway --> shop_backend : proxy
+api_gateway --> crm_backend : proxy
+api_gateway --> mes_backend : proxy
+
+' Tracing & logging flows
+shop_backend --> otel_collector : "OTLP / spans\n(trace_id)"
+crm_backend --> otel_collector : "OTLP / spans"
+mes_backend --> otel_collector : "OTLP / spans"
+mes_workers --> otel_collector : "OTLP / spans"
+rabbitmq --> otel_collector : "metrics / header info"
+
+shop_backend --> loki : "logs (with trace_id)"
+crm_backend --> loki : "logs (with trace_id)"
+mes_backend --> loki : "logs (with trace_id)"
+
+otel_collector --> jaeger : "export traces"
+jaeger --> grafana : "data source"
+loki --> grafana : "data source"
+
+@enduml

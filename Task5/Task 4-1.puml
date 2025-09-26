@@ -1,0 +1,26 @@
+@startuml
+title Read MES Dashboard - latest orders
+participant OperatorBrowser as Browser
+participant MESFrontend as MES_UI
+participant MESBackend as MES_API
+participant Redis as Redis
+participant MesDB as DB
+
+Browser -> MES_UI: open dashboard (GET /mes/dashboard)
+MES_UI -> MES_API: GET /dashboard?limit=100
+MES_API -> Redis: ZREVRANGE mes:dashboard:latest 0 99
+alt cache hit
+    Redis --> MES_API: list of order_ids
+    loop fetch summaries
+        MES_API -> Redis: HMGET order:summary:{order_id}
+    end
+    MES_API --> MES_UI: 200 OK + prepopulated summaries
+else cache miss or partial
+    Redis --> MES_API: partial or empty
+    MES_API -> DB: complex query: latest orders + status (fallback)
+    DB --> MES_API: rows
+    MES_API -> Redis: update mes:dashboard:latest (ZADD), set order:summary hashes
+    MES_API --> MES_UI: 200 OK + rows
+end
+MES_UI --> Browser: render dashboard
+@enduml
